@@ -76,7 +76,7 @@ final class StatusNotifications: NSObject, ObservableObject, UNUserNotificationC
         case .denied: permissionMessage = "通知权限未开启，请在系统设置中允许 RemoteMate 通知"
         default:
             permissionMessage = settings.alertSetting == .enabled
-                ? "远程模式开关、插拔电源或外接显示器影响远程时通知；横幅受系统专注模式影响"
+                ? "远程模式开关、开合盖、插拔电源或外接显示器影响远程时通知；横幅受系统专注模式影响"
                 : "通知横幅未开启，请在系统设置中开启提醒"
         }
     }

@@ -92,6 +92,7 @@ final class SettingsWindowController {
         let hosting = NSHostingController(rootView: view
             .environmentObject(controller.prefs)
             .environmentObject(controller.sleep)
+            .environmentObject(controller.lid)
             .environmentObject(controller.network)
             .environmentObject(controller.updates)
             .environmentObject(controller.notifications))
@@ -151,10 +152,11 @@ struct GeneralSettingsView: View {
 
 // MARK: - 一键远程
 
-/// 只配置「一键开启远程模式」会带上哪些项目，不直接开关任何功能；即时开关在菜单栏面板里。
+/// 配置一键远程包含的项目；取消合盖限制时，会恢复仍在等待创建的屏幕。
 struct RemoteSettingsView: View {
     @EnvironmentObject private var prefs: Preferences
     @EnvironmentObject private var network: NetworkMonitor
+    @EnvironmentObject private var lid: LidMonitor
 
     var body: some View {
         SettingsGrid {
@@ -165,10 +167,23 @@ struct RemoteSettingsView: View {
             }
             SettingsRow("虚拟屏幕：") {
                 Toggle("创建虚拟屏幕", isOn: $prefs.includeDisplay)
-                Toggle("接有外接显示器时跳过", isOn: $prefs.skipDisplayIfExternal)
-                    .disabled(!prefs.includeDisplay)
-                    .help("跳过时，拔掉外接显示器后会自动创建；再接上会自动关闭。")
-                SettingsNote("改动在下次一键开启或插拔外接显示器时生效，不会立即开关当前虚拟屏幕。")
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("合盖时开启，开盖时关闭", isOn: $prefs.onlyDisplayWhenLidClosed)
+                        .disabled(lid.state == .unavailable)
+                        .help("开盖时仍可手动开启；电池暂停和外接屏跳过规则照常生效。")
+                    Toggle("接有外接显示器时跳过", isOn: $prefs.skipDisplayIfExternal)
+                        .help("跳过时，拔掉外接显示器后会自动创建；再接上会自动关闭。")
+                }
+                .padding(.leading, 16)
+                .disabled(!prefs.includeDisplay)
+                SettingsNote("自动创建遵守供电和外接屏条件；等待合盖时取消此项会立即尝试创建。")
+                    .help("其它设置在下次开启远程模式或系统状态变化时应用。")
+                if lid.state == .unavailable {
+                    SettingsNote(LidDisplayText.waitDescription(for: .unavailable))
+                } else if prefs.includeDisplay && prefs.onlyDisplayWhenLidClosed && !prefs.includeLid {
+                    // 不看当前是否接着外接屏：用户多在接屏时设置，离开时才拔掉外接屏合盖。
+                    SettingsNote("未纳入「合盖不休眠」，未接外接屏时合盖可能让 Mac 休眠。请勾选「合盖不休眠」。", warning: true)
+                }
             }
             SettingsRow("UU 远程：") {
                 Toggle("启动 UU 远程", isOn: $prefs.launchUU)

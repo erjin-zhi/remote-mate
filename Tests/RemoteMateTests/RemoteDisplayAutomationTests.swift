@@ -40,7 +40,7 @@ final class RemoteDisplayAutomationTests: XCTestCase {
         var powerAllowsDisplay = true
 
         mutating func connectExternal(_ connected: Bool) -> RemoteDisplayAutomation.Action {
-            let action = automation.externalDisplayChanged(
+            let action = automation.environmentChanged(
                 hasExternal: connected,
                 remoteModeOn: remoteModeOn,
                 includeDisplay: includeDisplay,

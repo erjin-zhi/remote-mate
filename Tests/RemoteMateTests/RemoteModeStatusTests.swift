@@ -42,7 +42,7 @@ final class RemoteModeStatusTests: XCTestCase {
 
     func testExitingPausedSessionCancelsLaterPowerRecovery() {
         var automation = RemoteDisplayAutomation()
-        XCTAssertEqual(automation.externalDisplayChanged(
+        XCTAssertEqual(automation.environmentChanged(
             hasExternal: false, remoteModeOn: true, includeDisplay: true,
             skipIfExternal: true, isActive: true, isRebuilding: false,
             powerAllowsDisplay: false
@@ -52,7 +52,7 @@ final class RemoteModeStatusTests: XCTestCase {
         XCTAssertTrue(status.shouldExit(hadOtherEnabled: true))
         automation.cancelPendingStart()
         XCTAssertFalse(automation.isWaitingForPower)
-        XCTAssertEqual(automation.externalDisplayChanged(
+        XCTAssertEqual(automation.environmentChanged(
             hasExternal: false, remoteModeOn: false, includeDisplay: true,
             skipIfExternal: true, isActive: false, isRebuilding: false,
             powerAllowsDisplay: true

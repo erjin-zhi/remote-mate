@@ -300,4 +300,256 @@ final class FeatureStatusTests: XCTestCase {
         current.sleep.lid = .enabled
         XCTAssertNil(changes.notice(for: current))
     }
+
+    func testStartingRemoteModeWithOpenLidExplainsWaitingWithoutFailure() {
+        var changes = primed(idle)
+        var waiting = idle
+        waiting.remoteMode = true
+        waiting.onlyDisplayWhenLidClosed = true
+        waiting.lidState = .open
+        waiting.virtualScreen = .waitingForLid
+        let notice = changes.notice(for: waiting)
+        XCTAssertEqual(notice?.title, "远程模式已开启")
+        XCTAssertEqual(notice?.body, "虚拟屏幕等待合盖，并在供电及外接显示器条件允许后创建")
+
+        changes = primed(idle)
+        waiting.sleep.idlePrevention = true
+        XCTAssertEqual(changes.notice(for: waiting)?.body, "生效中：防休眠；虚拟屏幕等待合盖，并在供电及外接显示器条件允许后创建")
+    }
+
+    func testUnknownLidHasAccurateWaitingDescription() {
+        var changes = primed(idle)
+        var waiting = idle
+        waiting.remoteMode = true
+        waiting.onlyDisplayWhenLidClosed = true
+        waiting.virtualScreen = .waitingForLid
+        waiting.lidState = .unknown
+        let notice = changes.notice(for: waiting)
+        XCTAssertEqual(notice?.title, "远程模式已暂停")
+        XCTAssertEqual(notice?.body, "暂时无法确认屏幕盖状态，确认合盖后再自动创建虚拟屏幕")
+    }
+
+    func testUnavailableLidDoesNotClaimDisplayIsWaiting() {
+        var changes = primed(idle)
+        var enabled = idle
+        enabled.remoteMode = true
+        enabled.onlyDisplayWhenLidClosed = true
+        enabled.virtualScreen = .enabled
+        enabled.lidState = .unavailable
+        let notice = changes.notice(for: enabled)
+        XCTAssertEqual(notice?.title, "远程模式已开启")
+        XCTAssertEqual(notice?.body, "生效中：虚拟屏幕")
+    }
+
+    func testLidOpeningAndClosingReportActualDisplayChangesOnce() {
+        var closed = remoteOn
+        closed.onlyDisplayWhenLidClosed = true
+        closed.lidState = .closed
+        var changes = primed(closed)
+        var open = closed
+        open.lidState = .open
+        open.virtualScreen = .waitingForLid
+        let opened = changes.notice(for: open)
+        XCTAssertEqual(opened?.title, "屏幕盖已打开")
+        XCTAssertTrue(opened?.body.contains("虚拟屏幕已关闭") == true)
+        XCTAssertNil(changes.notice(for: open))
+        XCTAssertEqual(changes.notice(for: closed), StatusNotice(title: "屏幕盖已合上", body: "虚拟屏幕已自动创建"))
+        XCTAssertNil(changes.notice(for: closed))
+    }
+
+    func testManualDisplayStartWhileLidOpenDoesNotClaimLidClosed() {
+        var waiting = remoteOn
+        waiting.onlyDisplayWhenLidClosed = true
+        waiting.lidState = .open
+        waiting.virtualScreen = .waitingForLid
+        var changes = primed(waiting)
+        var manual = waiting
+        manual.virtualScreen = .enabled
+        XCTAssertNil(changes.notice(for: manual))
+        manual.virtualScreen = .disabled
+        XCTAssertNil(changes.notice(for: manual))
+    }
+
+    func testLidChangesWithoutOptInDoNotNotify() {
+        var closed = remoteOn
+        closed.lidState = .closed
+        var changes = primed(closed)
+        var open = closed
+        open.lidState = .open
+        XCTAssertNil(changes.notice(for: open))
+        XCTAssertNil(changes.notice(for: closed))
+    }
+
+    func testPowerRecoveryWhileLidOpenStillReportsLidWait() {
+        var battery = remoteOn
+        battery.sleep.power = .battery
+        battery.onlyDisplayWhenLidClosed = true
+        battery.lidState = .closed
+        battery.virtualScreen = .pausedForBattery
+        var changes = primed(battery)
+        var open = battery
+        open.sleep.power = .ac
+        open.lidState = .open
+        open.virtualScreen = .waitingForLid
+        let notice = changes.notice(for: open)
+        XCTAssertEqual(notice?.title, "已接通电源")
+        XCTAssertTrue(notice?.body.contains("虚拟屏幕等待合盖，并在供电及外接显示器条件允许后创建") == true)
+        XCTAssertFalse(notice?.body.contains("虚拟屏幕已恢复") == true)
+        XCTAssertFalse(notice?.body.contains("将在接通电源后创建") == true)
+    }
+
+    func testClosingLidAndDisconnectingExternalDisplayInEitherOrderReportsCreation() {
+        for lidFirst in [false, true] {
+            var waiting = remoteOn
+            waiting.onlyDisplayWhenLidClosed = true
+            waiting.lidState = .open
+            waiting.hasExternalDisplay = true
+            waiting.virtualScreen = .waitingForLid
+            var changes = primed(waiting)
+            if lidFirst {
+                waiting.lidState = .closed
+                waiting.virtualScreen = .waiting
+            } else {
+                waiting.hasExternalDisplay = false
+            }
+            XCTAssertNil(changes.notice(for: waiting))
+            waiting.lidState = .closed
+            waiting.hasExternalDisplay = false
+            waiting.virtualScreen = .enabled
+            let notice = changes.notice(for: waiting)
+            XCTAssertEqual(notice?.title, lidFirst ? "外接显示器已断开" : "屏幕盖已合上")
+            XCTAssertTrue(notice?.body.contains("创建") == true)
+        }
+    }
+
+    func testUnknownLidStateRecoveryReportsDetectionInsteadOfAnOpeningEvent() {
+        var waiting = remoteOn
+        waiting.onlyDisplayWhenLidClosed = true
+        waiting.lidState = .unknown
+        waiting.virtualScreen = .waitingForLid
+        var changes = primed(waiting)
+        waiting.lidState = .closed
+        waiting.virtualScreen = .enabled
+        XCTAssertEqual(changes.notice(for: waiting)?.title, "已检测到合盖")
+    }
+
+    func testTemporaryUnknownStateKeepsDisplayQuietUntilConfirmedOpen() {
+        var current = remoteOn
+        current.onlyDisplayWhenLidClosed = true
+        current.lidState = .closed
+        var changes = primed(current)
+        current.lidState = .unknown
+        XCTAssertNil(changes.notice(for: current), "A failed read preserves the display and must not claim it closed")
+        current.lidState = .closed
+        XCTAssertNil(changes.notice(for: current), "Reading the same closed lid again did not recreate the display")
+        current.lidState = .unknown
+        XCTAssertNil(changes.notice(for: current))
+        current.lidState = .open
+        current.virtualScreen = .waitingForLid
+        let notice = changes.notice(for: current)
+        XCTAssertEqual(notice?.title, "已检测到开盖")
+        XCTAssertTrue(notice?.body.contains("虚拟屏幕已关闭") == true)
+        XCTAssertNil(changes.notice(for: current))
+    }
+
+    func testDisablingLidAutomationWhileWaitingDoesNotClaimLidClosed() {
+        var current = remoteOn
+        current.onlyDisplayWhenLidClosed = true
+        current.lidState = .open
+        current.virtualScreen = .waitingForLid
+        var changes = primed(current)
+        current.onlyDisplayWhenLidClosed = false
+        current.virtualScreen = .enabled
+        XCTAssertNil(changes.notice(for: current))
+    }
+
+    func testExternalConnectionNoticeDoesNotAskToCloseAlreadyClosedLid() {
+        var current = remoteOn
+        current.onlyDisplayWhenLidClosed = true
+        current.lidState = .closed
+        var changes = primed(current)
+        current.hasExternalDisplay = true
+        current.virtualScreen = .waiting
+        XCTAssertEqual(changes.notice(for: current), StatusNotice(
+            title: "已接入外接显示器", body: "虚拟屏幕已关闭，拔掉外接显示器后自动重建"
+        ))
+    }
+
+    func testBatteryModeStartExplainsBothPowerAndUnconfirmedLidRequirements() {
+        for lid in [LidState.open, .unknown] {
+            for screen in [FeatureStatus.VirtualScreen.waitingForPower, .pausedForBattery] {
+                var changes = primed(idle)
+                var waiting = idle
+                waiting.remoteMode = true
+                waiting.sleep.power = .battery
+                waiting.onlyDisplayWhenLidClosed = true
+                waiting.lidState = lid
+                waiting.virtualScreen = screen
+                let notice = changes.notice(for: waiting)
+                XCTAssertEqual(notice?.title, lid == .open ? "远程模式已开启" : "远程模式已暂停")
+                XCTAssertTrue(notice?.body.contains("供电允许且确认合盖后") == true)
+                XCTAssertFalse(notice?.body.contains("接通电源后创建") == true)
+            }
+        }
+    }
+
+    func testPowerPauseAndExternalWaitRetainUnconfirmedLidRequirement() {
+        for lid in [LidState.open, .unknown] {
+            var current = remoteOn
+            current.onlyDisplayWhenLidClosed = true
+            current.lidState = lid
+            var changes = primed(current)
+            current.sleep.power = .battery
+            current.virtualScreen = .pausedForBattery
+            let paused = changes.notice(for: current)
+            XCTAssertTrue(paused?.body.contains("虚拟屏幕已暂停") == true)
+            XCTAssertTrue(paused?.body.contains("供电允许且确认合盖后恢复") == true)
+
+            current.sleep.power = .ac
+            current.hasExternalDisplay = true
+            current.virtualScreen = .waiting
+            let powered = changes.notice(for: current)
+            XCTAssertEqual(powered?.title, "已接通电源")
+            XCTAssertTrue(powered?.body.contains("外接显示器断开并确认合盖后恢复") == true)
+            XCTAssertFalse(powered?.body.contains("虚拟屏幕已恢复") == true)
+
+            current.hasExternalDisplay = false
+            current.virtualScreen = .waitingForLid
+            let unplugged = changes.notice(for: current)
+            XCTAssertEqual(unplugged?.title, "外接显示器已断开")
+            XCTAssertEqual(unplugged?.body, LidDisplayText.waitDescription(for: lid))
+            XCTAssertFalse(unplugged?.body.contains("已创建") == true)
+        }
+    }
+
+    func testExternalConnectionWithOpenOrUnknownLidDoesNotPromiseUnplugOnlyRecovery() {
+        for lid in [LidState.open, .unknown] {
+            var current = remoteOn
+            current.onlyDisplayWhenLidClosed = true
+            current.lidState = lid
+            var changes = primed(current)
+            current.hasExternalDisplay = true
+            current.virtualScreen = .waiting
+            let notice = changes.notice(for: current)
+            XCTAssertEqual(notice?.title, "已接入外接显示器")
+            XCTAssertTrue(notice?.body.contains("外接显示器断开并确认合盖后自动重建") == true)
+            current.virtualScreen = .waitingForLid
+            XCTAssertNil(changes.notice(for: current), "A wait reason change is not an external disconnect")
+        }
+    }
+
+    func testKnownClosedOrUnavailableLidDoesNotAddUnneededPowerWaitConditions() {
+        for lid in [LidState.closed, .unavailable] {
+            var changes = primed(idle)
+            var waiting = idle
+            waiting.remoteMode = true
+            waiting.sleep.power = .battery
+            waiting.onlyDisplayWhenLidClosed = true
+            waiting.lidState = lid
+            waiting.virtualScreen = .waitingForPower
+            let notice = changes.notice(for: waiting)
+            XCTAssertEqual(notice?.title, "远程模式已暂停")
+            XCTAssertEqual(notice?.body, "使用电池中，接通电源后创建虚拟屏幕")
+        }
+    }
 }

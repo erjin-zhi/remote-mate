@@ -134,7 +134,11 @@ struct PanelView: View {
                 .foregroundStyle(state == .off ? Color.primary : Color.white)
             }
 
-            if controller.isDisplayPausedForBattery {
+            if controller.isDisplayWaitingForLid {
+                Text(controller.displayLidWaitDescription)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if controller.isDisplayPausedForBattery {
                 Text(controller.displayPowerWaitDescription)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -257,7 +261,11 @@ struct PanelView: View {
         if prefs.includeAC { items.append("接电不休眠") }
         if prefs.includeBattery && sleep.hasBattery { items.append("电池不休眠") }
         if prefs.includeLid { items.append("合盖不休眠") }
-        if prefs.includeDisplay { items.append("虚拟屏幕") }
+        if prefs.includeDisplay {
+            // 无屏幕盖的 Mac 会忽略合盖偏好，摘要按实际生效的规则显示。
+            let followsLid = prefs.onlyDisplayWhenLidClosed && controller.lid.state != .unavailable
+            items.append(followsLid ? "合盖虚拟屏幕" : "虚拟屏幕")
+        }
         if prefs.launchUU && network.isUUInstalled { items.append(prefs.keepUUAlive ? "UU 保活" : "启动 UU") }
         return items.isEmpty ? "未选择可用项目，请在「设置…」中勾选" : items.joined(separator: " · ")
     }
@@ -328,6 +336,7 @@ struct PanelView: View {
                 title: "启用虚拟屏幕",
                 subtitle: display.isRebuilding ? "正在应用新设置…"
                     : display.isActive ? displayStatus
+                    : controller.isDisplayWaitingForLid ? controller.displayLidWaitDescription
                     : controller.isDisplayPausedForBattery || controller.isDisplayWaitingToCreateForPower
                         ? controller.displayPowerWaitDescription
                     : "无显示器或合盖时也能获得远程桌面画面",

@@ -9,6 +9,7 @@ final class Preferences: ObservableObject {
         static let includeLid = "remote.includeLid"
         static let includeDisplay = "remote.includeDisplay"
         static let skipDisplayIfExternal = "remote.skipDisplayIfExternal"
+        static let onlyDisplayWhenLidClosed = "remote.onlyDisplayWhenLidClosed"
         static let launchUU = "remote.launchUU"
         static let keepUUAlive = "remote.keepUUAlive"
         static let autoStartRemote = "app.autoStartRemote"
@@ -23,6 +24,7 @@ final class Preferences: ObservableObject {
             Keys.includeLid: true,
             Keys.includeDisplay: true,
             Keys.skipDisplayIfExternal: true,
+            Keys.onlyDisplayWhenLidClosed: false,
             Keys.launchUU: true,
             Keys.keepUUAlive: false,
             Keys.autoStartRemote: false,
@@ -42,6 +44,7 @@ final class Preferences: ObservableObject {
     @Published var includeLid: Bool { didSet { save(includeLid, Keys.includeLid) } }
     @Published var includeDisplay: Bool { didSet { save(includeDisplay, Keys.includeDisplay) } }
     @Published var skipDisplayIfExternal: Bool { didSet { save(skipDisplayIfExternal, Keys.skipDisplayIfExternal) } }
+    @Published var onlyDisplayWhenLidClosed: Bool { didSet { save(onlyDisplayWhenLidClosed, Keys.onlyDisplayWhenLidClosed) } }
     @Published var launchUU: Bool { didSet { save(launchUU, Keys.launchUU) } }
     @Published var keepUUAlive: Bool { didSet { save(keepUUAlive, Keys.keepUUAlive) } }
     @Published var autoStartRemote: Bool { didSet { save(autoStartRemote, Keys.autoStartRemote) } }
@@ -60,6 +63,7 @@ final class Preferences: ObservableObject {
         includeLid = d.bool(forKey: Keys.includeLid)
         includeDisplay = d.bool(forKey: Keys.includeDisplay)
         skipDisplayIfExternal = d.bool(forKey: Keys.skipDisplayIfExternal)
+        onlyDisplayWhenLidClosed = d.bool(forKey: Keys.onlyDisplayWhenLidClosed)
         launchUU = d.bool(forKey: Keys.launchUU)
         keepUUAlive = d.bool(forKey: Keys.keepUUAlive)
         autoStartRemote = d.bool(forKey: Keys.autoStartRemote)

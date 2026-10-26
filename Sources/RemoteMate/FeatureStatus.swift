@@ -15,6 +15,8 @@ struct FeatureStatus: Equatable {
         case pausedForBattery
         /// 尚未创建的屏幕等待供电，不能描述成已暂停或已恢复。
         case waitingForPower
+        /// 仅合盖自动开启已启用，当前尚未确认屏幕盖已关闭。
+        case waitingForLid
     }
 
     var sleep: SleepStatus
@@ -23,6 +25,8 @@ struct FeatureStatus: Equatable {
     var uuKeepAlive: Bool
     /// 用于区分插拔触发的切换和手动开关虚拟屏幕
     var hasExternalDisplay = false
+    var lidState: LidState = .unknown
+    var onlyDisplayWhenLidClosed = false
     var sleepError: String?
     var displayError: String?
 
@@ -39,12 +43,20 @@ struct FeatureStatus: Equatable {
         if uuKeepAlive { names.append("UU 保活") }
         return names
     }
+
+    fileprivate var lidWaitDescription: String {
+        LidDisplayText.waitDescription(for: lidState)
+    }
+
+    fileprivate var needsConfirmedLid: Bool {
+        onlyDisplayWhenLidClosed && (lidState == .open || lidState == .unknown)
+    }
 }
 
 /// 只在远程会话真正受影响时通知：
 /// - 远程模式开启 / 关闭（含自动开启、各项被关完后自动退出）；
 /// - 插拔电源导致防休眠、合盖不休眠或虚拟屏幕实际状态改变，或远程模式下供电变化；
-/// - 插拔外接显示器触发虚拟屏幕自动关闭 / 重建；
+/// - 开合盖、插拔外接显示器触发虚拟屏幕自动关闭 / 重建；
 /// - 合盖设置失败、防休眠或虚拟屏幕出错。
 /// 供电变化不等待合盖授权，先告知已确认状态，再在切换结束后补充结果。
 struct FeatureStatusChanges {
@@ -90,18 +102,33 @@ struct FeatureStatusChanges {
 
     private func remoteModeNotice(_ current: FeatureStatus, failures: [StatusNotice]) -> StatusNotice {
         let features = current.activeFeatures
+        if current.remoteMode && current.virtualScreen == .waitingForLid && features.isEmpty {
+            return StatusNotice(title: current.lidState == .open ? "远程模式已开启" : "远程模式已暂停",
+                                body: Self.join(current.lidWaitDescription, failures))
+        }
         if current.remoteMode && current.virtualScreen == .waitingForPower && features.isEmpty {
-            return StatusNotice(title: "远程模式已暂停",
-                                body: Self.join("使用电池中，接通电源后创建虚拟屏幕", failures))
+            return StatusNotice(title: current.onlyDisplayWhenLidClosed && current.lidState == .open
+                                    ? "远程模式已开启" : "远程模式已暂停",
+                                body: Self.join(current.needsConfirmedLid
+                                    ? "使用电池中，供电允许且确认合盖后创建虚拟屏幕"
+                                    : "使用电池中，接通电源后创建虚拟屏幕", failures))
         }
         if current.remoteMode && current.virtualScreen == .pausedForBattery && features.isEmpty {
-            return StatusNotice(title: "远程模式已暂停",
-                                body: Self.join("虚拟屏幕因电池供电暂停，接电或开启电池防休眠后自动恢复", failures))
+            return StatusNotice(title: current.onlyDisplayWhenLidClosed && current.lidState == .open
+                                    ? "远程模式已开启" : "远程模式已暂停",
+                                body: Self.join(current.needsConfirmedLid
+                                    ? "虚拟屏幕因电池供电暂停，供电允许且确认合盖后自动恢复"
+                                    : "虚拟屏幕因电池供电暂停，接电或开启电池防休眠后自动恢复", failures))
         }
         var body: String
         if current.remoteMode {
             body = features.isEmpty ? "当前没有功能生效，请打开远程伴侣检查" : "生效中：\(features.joined(separator: "、"))"
-            if current.virtualScreen == .waitingForPower { body += "；虚拟屏幕待接电后创建" }
+            if current.virtualScreen == .waitingForPower {
+                body += current.needsConfirmedLid
+                    ? "；虚拟屏幕等待供电允许并确认合盖后创建"
+                    : "；虚拟屏幕待接电后创建"
+            }
+            if current.virtualScreen == .waitingForLid { body += "；\(current.lidWaitDescription)" }
         } else {
             body = features.isEmpty ? "Mac 将按系统设置休眠" : "仍在生效：\(features.joined(separator: "、"))"
         }
@@ -137,16 +164,32 @@ struct FeatureStatusChanges {
             body = current.sleep.idlePrevention ? "防休眠继续生效" : "防休眠未开启，Mac 可能进入休眠"
         }
         if displayPaused { body += "；虚拟屏幕已暂停" }
+        if current.virtualScreen == .pausedForBattery && current.needsConfirmedLid {
+            body += displayPaused ? "，供电允许且确认合盖后恢复" : "；虚拟屏幕等待供电允许并确认合盖后恢复"
+        }
         if displayRestored { body += "；虚拟屏幕已恢复" }
-        if displayWaiting { body += "；虚拟屏幕等待外接显示器断开后恢复" }
+        if displayWaiting {
+            body += current.needsConfirmedLid
+                ? "；虚拟屏幕等待外接显示器断开并确认合盖后恢复"
+                : "；虚拟屏幕等待外接显示器断开后恢复"
+        }
         if current.virtualScreen == .waitingForPower {
-            body += "；虚拟屏幕将在接通电源后创建"
+            body += current.needsConfirmedLid
+                ? "；虚拟屏幕等待供电允许并确认合盖后创建"
+                : "；虚拟屏幕将在接通电源后创建"
         }
         if old.virtualScreen == .waitingForPower && current.virtualScreen == .waiting {
-            body += "；虚拟屏幕仍等待外接显示器断开后创建"
+            body += current.needsConfirmedLid
+                ? "；虚拟屏幕仍等待外接显示器断开并确认合盖后创建"
+                : "；虚拟屏幕仍等待外接显示器断开后创建"
         }
-        if old.virtualScreen == .waitingForPower && current.virtualScreen == .enabled {
+        if (old.virtualScreen == .waitingForPower || old.virtualScreen == .waitingForLid)
+            && current.virtualScreen == .enabled {
             body += "；虚拟屏幕已创建"
+        }
+        if current.virtualScreen == .waitingForLid {
+            if old.virtualScreen == .enabled { body += "；虚拟屏幕已关闭" }
+            body += "；\(current.lidWaitDescription)"
         }
         if current.virtualScreen == .rebuilding { body += "；虚拟屏幕正在重建" }
         return StatusNotice(title: title, body: Self.join(body, failures))
@@ -154,10 +197,26 @@ struct FeatureStatusChanges {
 
     private func displayAutomationNotice(from old: FeatureStatus, to current: FeatureStatus,
                                          failures: [StatusNotice]) -> StatusNotice? {
+        if current.remoteMode && current.onlyDisplayWhenLidClosed {
+            switch (old.virtualScreen, current.virtualScreen) {
+            case (.enabled, .waitingForLid) where (old.lidState == .closed || old.lidState == .unknown)
+                && current.lidState == .open:
+                return StatusNotice(title: old.lidState == .closed ? "屏幕盖已打开" : "已检测到开盖",
+                                    body: Self.join("虚拟屏幕已关闭，合盖且供电与外接显示器条件允许后自动创建", failures))
+            case (.waitingForLid, .enabled) where old.lidState != .closed && current.lidState == .closed:
+                return StatusNotice(title: old.lidState == .open ? "屏幕盖已合上" : "已检测到合盖",
+                                    body: Self.join("虚拟屏幕已自动创建", failures))
+            default: break
+            }
+        }
         switch (old.virtualScreen, current.virtualScreen) {
         case (.enabled, .waiting) where current.hasExternalDisplay:
             return StatusNotice(title: "已接入外接显示器",
-                                body: Self.join("虚拟屏幕已关闭，拔掉外接显示器后自动重建", failures))
+                                body: Self.join(current.needsConfirmedLid
+                                    ? "虚拟屏幕已关闭，外接显示器断开并确认合盖后自动重建"
+                                    : "虚拟屏幕已关闭，拔掉外接显示器后自动重建", failures))
+        case (.waiting, .waitingForLid) where old.hasExternalDisplay && !current.hasExternalDisplay:
+            return StatusNotice(title: "外接显示器已断开", body: Self.join(current.lidWaitDescription, failures))
         // 等待期间用户手动打开虚拟屏幕时外接屏仍在，不能说成「已断开」
         case (.waiting, .enabled) where !current.hasExternalDisplay:
             return StatusNotice(title: "外接显示器已断开", body: Self.join("虚拟屏幕已重新创建", failures))

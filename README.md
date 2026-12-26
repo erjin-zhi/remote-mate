@@ -15,7 +15,19 @@
   <a href="https://github.com/erjin-zhi/remote-mate/issues">反馈问题</a>
 </p>
 
-<p align="center"><sub>macOS 14 及以上 · 菜单栏工具 · 配合远程桌面软件使用</sub></p>
+<p align="center"><sub>macOS 14 及以上 · Apple Silicon · 菜单栏工具 · 配合远程桌面软件使用</sub></p>
+
+## 快捷安装
+
+推荐使用 [Homebrew](https://github.com/erjin-zhi/homebrew-tap) 一键安装（会自动解除首次打开的系统隔离拦截）：
+
+```bash
+brew tap erjin-zhi/tap
+brew trust erjin-zhi/tap # Homebrew 7+ 首次需要
+brew install --cask remote-mate
+```
+
+也可以前往 [GitHub Releases](https://github.com/erjin-zhi/remote-mate/releases/latest) 手动下载 DMG 安装包，将 **RemoteMate** 拖入「应用程序」。
 
 ## 核心特性
 
@@ -57,7 +69,7 @@
 
 ## 开始使用
 
-1. 从 [Releases](https://github.com/erjin-zhi/remote-mate/releases/latest) 下载 DMG，将 **RemoteMate** 拖入「应用程序」。
+1. 使用上方 [Homebrew 命令](#快捷安装)安装，或从 [Releases](https://github.com/erjin-zhi/remote-mate/releases/latest) 下载 DMG 将 **RemoteMate** 拖入「应用程序」。
 2. 打开菜单栏面板，在「设置…」中选择一键远程包含的项目。
 3. 点击「开启」，按提示完成授权，再用你的远程桌面软件连接这台 Mac。
 
